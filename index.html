@@ -29,6 +29,9 @@
       background: #0b1120 !important;
       font-family: inherit !important;
     }
+    .leaflet-tile-pane {
+      filter: brightness(0.92) contrast(1.05);
+    }
     .pulse-pink {
       box-shadow: 0 0 0 0 rgba(236, 72, 153, 0.65);
       animation: pulsePink 2s infinite;
@@ -89,7 +92,6 @@
 
     <!-- ==================== PASSAGER-VISNING ==================== -->
     <div id="passengerView" class="hidden space-y-4">
-      <!-- Aktiv tur status-kort (vises når hun har en aktiv tur) -->
       <section id="passengerActiveCard" class="hidden glass rounded-3xl p-5 border border-pink-500/30 shadow-xl shadow-pink-950/30 space-y-4">
         <div class="flex items-start justify-between gap-3">
           <div>
@@ -114,7 +116,6 @@
         </button>
       </section>
 
-      <!-- Bestil ny tur kort -->
       <section id="passengerOrderCard" class="glass rounded-3xl p-5 border border-pink-500/25 shadow-xl shadow-pink-950/20 space-y-4">
         <div>
           <h2 class="text-lg font-bold text-white">Klar til at blive hentet?</h2>
@@ -136,7 +137,6 @@
 
     <!-- ==================== CHAUFFØR-VISNING ==================== -->
     <div id="driverView" class="hidden space-y-4">
-      <!-- Chauffør GPS-bar -->
       <section class="glass rounded-3xl p-4 border border-blue-500/30 flex items-center justify-between gap-3">
         <div class="flex items-center gap-3">
           <div class="w-10 h-10 rounded-2xl bg-blue-500/20 border border-blue-400/30 flex items-center justify-center text-lg">
@@ -152,7 +152,6 @@
         </button>
       </section>
 
-      <!-- Aktive anmodninger -->
       <section class="space-y-2.5">
         <div class="flex items-center justify-between px-1">
           <h2 class="text-sm font-bold text-blue-200 uppercase tracking-wider">Aktive anmodninger</h2>
@@ -195,7 +194,6 @@
     const app = initializeApp(firebaseConfig);
     const db = getFirestore(app);
 
-    // Bestem rolle ud fra URL: ?role=chauffoer giver chauffør-visning, ellers passager-visning
     const params = new URLSearchParams(window.location.search);
     const roleParam = (params.get("role") || "").toLowerCase();
     const isDriver = roleParam === "chauffoer" || roleParam === "driver";
@@ -215,12 +213,28 @@
       passengerView.classList.remove("hidden");
     }
 
-    // Kort-opsætning (mørkt stilrent kort)
     const map = L.map("map", { zoomControl: false }).setView([55.4904, 9.4721], 12);
-    L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
+
+    const darkTiles = L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
       attribution: "&copy; OpenStreetMap &copy; CARTO",
       maxZoom: 19
-    }).addTo(map);
+    });
+
+    const fallbackOsmTiles = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "&copy; OpenStreetMap",
+      maxZoom: 19
+    });
+
+    let tileErrors = 0;
+    darkTiles.on("tileerror", () => {
+      tileErrors += 1;
+      if (tileErrors >= 4 && !map.hasLayer(fallbackOsmTiles)) {
+        map.removeLayer(darkTiles);
+        fallbackOsmTiles.addTo(map);
+      }
+    });
+
+    darkTiles.addTo(map);
 
     const passengerIcon = L.divIcon({
       className: "",
@@ -314,7 +328,6 @@
       });
     }
 
-    // Løbende GPS-deling for chaufføren
     async function pushDriverPosition(lat, lng) {
       driverCoords = { lat, lng };
       if (driverMarker) {
@@ -341,7 +354,7 @@
         },
         () => {
           const gpsEl = document.getElementById("driverGpsStatus");
-          if (gpsEl) gpsEl.textContent = "Tillad lokalitet i Safari for live GPS";
+          if (gpsEl) gpsEl.textContent = "Tillad lokalitet i browseren for live GPS";
         },
         { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
       );
@@ -352,12 +365,11 @@
           await pushDriverPosition(lat, lng);
           map.setView([lat, lng], 15);
         } catch (e) {
-          alert("Kunne ikke hente GPS. Tjek at lokalitet er slået til i Safari.");
+          alert("Kunne ikke hente GPS. Tjek at lokalitet er slået til.");
         }
       });
     }
 
-    // Lyt på chaufførens live-position (så passageren også ser den)
     onSnapshot(doc(db, "status", "driver"), (snap) => {
       if (!snap.exists()) return;
       const d = snap.data();
@@ -372,7 +384,6 @@
       }
     });
 
-    // Passager: Bestil tur
     document.getElementById("requestRideBtn").addEventListener("click", async () => {
       const btn = document.getElementById("requestRideBtn");
       const dest = document.getElementById("destinationInput").value.trim();
@@ -386,7 +397,7 @@
         coords = await getCurrentPositionPromise();
       } catch (e) {
         if (!note && !dest) {
-          alert("Kunne ikke hente din GPS. Tillad lokalitet i Safari, eller skriv hvor du står i feltet.");
+          alert("Kunne ikke hente din GPS. Tillad lokalitet, eller skriv en note.");
           btn.disabled = false;
           btn.textContent = "💖 Tilkald min chauffør nu";
           return;
@@ -418,9 +429,7 @@
       }
     });
 
-    // Opdater UI for passager og chauffør
     function renderUI() {
-      // Opdater kortmarkører for aktive ture
       Object.values(passengerMarkers).forEach(m => map.removeLayer(m));
       passengerMarkers = {};
 
@@ -439,7 +448,6 @@
 
       updateDistanceDisplay();
 
-      // PASSAGER-VISNING
       if (!isDriver) {
         const myActive = activeRides[0];
         const activeCard = document.getElementById("passengerActiveCard");
@@ -481,7 +489,6 @@
         }
       }
 
-      // CHAUFFØR-VISNING
       if (isDriver) {
         const list = document.getElementById("driverActiveList");
         document.getElementById("activeCountBadge").textContent = activeRides.length;
@@ -560,7 +567,6 @@
         }
       }
 
-      // Historik-liste
       const historyList = document.getElementById("historyList");
       if (!finishedRides.length) {
         historyList.innerHTML = "<p class='text-slate-400'>Ingen afsluttede ture endnu.</p>";
@@ -586,7 +592,6 @@
       }
     });
 
-    // Realtidslytter på ture
     const q = query(collection(db, "rides"), orderBy("createdAt", "desc"));
     onSnapshot(
       q,
