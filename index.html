@@ -30,7 +30,7 @@
       font-family: inherit !important;
     }
     .leaflet-tile-pane {
-      filter: brightness(0.92) contrast(1.05);
+      filter: invert(100%) hue-rotate(180deg) brightness(0.88) contrast(1.08);
     }
     .pulse-pink {
       box-shadow: 0 0 0 0 rgba(236, 72, 153, 0.65);
@@ -215,26 +215,10 @@
 
     const map = L.map("map", { zoomControl: false }).setView([55.4904, 9.4721], 12);
 
-    const darkTiles = L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
-      attribution: "&copy; OpenStreetMap &copy; CARTO",
-      maxZoom: 19
-    });
-
-    const fallbackOsmTiles = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
       attribution: "&copy; OpenStreetMap",
       maxZoom: 19
-    });
-
-    let tileErrors = 0;
-    darkTiles.on("tileerror", () => {
-      tileErrors += 1;
-      if (tileErrors >= 4 && !map.hasLayer(fallbackOsmTiles)) {
-        map.removeLayer(darkTiles);
-        fallbackOsmTiles.addTo(map);
-      }
-    });
-
-    darkTiles.addTo(map);
+    }).addTo(map);
 
     const passengerIcon = L.divIcon({
       className: "",
